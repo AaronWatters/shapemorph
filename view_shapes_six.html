@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Shape Viewer (6 views)</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+      }
+
+      body {
+        margin: 0;
+        padding: 1rem;
+        background: #f0f3f8;
+        color: #172033;
+      }
+
+      .demo-wrap {
+        max-width: 1200px;
+        margin: 0 auto;
+        display: grid;
+        gap: 1rem;
+      }
+
+      .controls {
+        display: grid;
+        gap: 0.4rem;
+        background: white;
+        border: 1px solid #d5deef;
+        border-radius: 0.65rem;
+        padding: 0.65rem;
+      }
+
+      .slider-row {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+      }
+
+      .slider-row input[type="range"] {
+        flex: 1;
+      }
+
+      button {
+        border: 1px solid #6b7896;
+        background: white;
+        color: #172033;
+        padding: 0.45rem 0.75rem;
+        border-radius: 0.5rem;
+        cursor: pointer;
+      }
+
+      .instructions {
+        margin: 0;
+        font-size: 0.95rem;
+      }
+
+      .view-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.75rem;
+      }
+
+      .views-wrap {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 0.75rem;
+        align-items: stretch;
+      }
+
+      .side-control {
+        background: white;
+        border: 1px solid #d5deef;
+        border-radius: 0.65rem;
+        padding: 0.65rem;
+        display: grid;
+        justify-items: center;
+        align-content: center;
+        gap: 0.6rem;
+        min-width: 90px;
+      }
+
+      .side-control input[type="range"] {
+        writing-mode: bt-lr;
+        -webkit-appearance: slider-vertical;
+        width: 1.4rem;
+        height: 22rem;
+      }
+
+      .panel {
+        background: white;
+        border: 1px solid #d5deef;
+        border-radius: 0.65rem;
+        padding: 0.65rem;
+        display: grid;
+        gap: 0.5rem;
+      }
+
+      .panel h2 {
+        margin: 0;
+        font-size: 1rem;
+      }
+
+      #log {
+        margin: 0;
+        min-height: 1.4rem;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 0.86rem;
+      }
+
+      @media (max-width: 900px) {
+        .view-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="demo-wrap">
+      <h1>Shape comparison viewer (6 views)</h1>
+      <p class="instructions">
+        Drag to orbit, wheel to zoom, and right-drag to pan. Camera movement is synchronized across all views.
+      </p>
+      <div class="controls">
+        <label for="alpha1">alpha1 (top-middle interpolation between top-left and top-right)</label>
+        <div class="slider-row">
+          <input id="alpha1" type="range" min="0" max="1" step="0.001" value="0" />
+          <span id="alpha1-value">0.000</span>
+          <button id="reset-camera">Reset camera</button>
+        </div>
+      </div>
+      <p id="log">Loading shapes.json...</p>
+      <div class="views-wrap">
+        <div class="view-grid">
+          <section class="panel">
+            <h2>Top left: shape1</h2>
+            <div id="view-top-left"></div>
+          </section>
+          <section class="panel">
+            <h2>Top middle: interpolate(shape1, shape2, alpha1)</h2>
+            <div id="view-top-middle"></div>
+          </section>
+          <section class="panel">
+            <h2>Top right: shape2</h2>
+            <div id="view-top-right"></div>
+          </section>
+          <section class="panel">
+            <h2>Bottom left: interpolate(shape1, sphere, alpha2)</h2>
+            <div id="view-bottom-left"></div>
+          </section>
+          <section class="panel">
+            <h2>Bottom middle: sphere</h2>
+            <div id="view-bottom-middle"></div>
+          </section>
+          <section class="panel">
+            <h2>Bottom right: interpolate(shape2, sphere, alpha2)</h2>
+            <div id="view-bottom-right"></div>
+          </section>
+        </div>
+        <aside class="side-control">
+          <label for="alpha2">alpha2</label>
+          <input id="alpha2" type="range" min="0" max="1" step="0.001" value="0" />
+          <span id="alpha2-value">0.000</span>
+        </aside>
+      </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/three@0.146.0/build/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.146.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="./scenemaker.js"></script>
+    <script>
+      (function () {
+        function setLog(message, isError) {
+          var log = document.getElementById("log");
+          log.textContent = message;
+          log.style.color = isError ? "#8f1329" : "#1f3a79";
+        }
+
+        function normalizeMeshes(shape1, sphere, shape2) {
+          return {
+            shape1: normalizeVertices(shape1).positions,
+            sphere: normalizeVertices(sphere).positions,
+            shape2: normalizeVertices(shape2).positions
+          };
+        }
+
+        fetch("./shapes.json")
+          .then(function (response) {
+            if (!response.ok) {
+              throw new Error("Failed to load shapes.json (" + response.status + " " + response.statusText + ")");
+            }
+            return response.json();
+          })
+          .then(function (data) {
+            if (
+              !data ||
+              !Array.isArray(data.faces) ||
+              !Array.isArray(data.shape1_vertices) ||
+              !Array.isArray(data.sphere_vertices) ||
+              !Array.isArray(data.shape2_vertices)
+            ) {
+              throw new Error("shapes.json is missing required arrays.");
+            }
+
+            var indices = new Uint32Array(data.faces);
+            var rawShape1 = new Float32Array(data.shape1_vertices);
+            var rawSphere = new Float32Array(data.sphere_vertices);
+            var rawShape2 = new Float32Array(data.shape2_vertices);
+            var normalized = normalizeMeshes(rawShape1, rawSphere, rawShape2);
+            var maker = new SceneMaker(indices, {
+              bounds: {
+                min: [-1, -1, -1],
+                max: [1, 1, 1]
+              }
+            });
+
+            var topLeftView = maker.view(document.getElementById("view-top-left"), normalized.shape1);
+            var topMiddleView = maker.view(document.getElementById("view-top-middle"), normalized.shape1);
+            var topRightView = maker.view(document.getElementById("view-top-right"), normalized.shape2);
+            var bottomLeftView = maker.view(document.getElementById("view-bottom-left"), normalized.shape1);
+            var bottomMiddleView = maker.view(document.getElementById("view-bottom-middle"), normalized.sphere);
+            var bottomRightView = maker.view(document.getElementById("view-bottom-right"), normalized.shape2);
+
+            var alphaSlider = document.getElementById("alpha1");
+            var alphaValue = document.getElementById("alpha1-value");
+            function applyInterpolation() {
+              var alpha = Number(alphaSlider.value);
+              topMiddleView.interpolate(topLeftView, topRightView, alpha);
+              alphaValue.textContent = alpha.toFixed(3);
+            }
+            var alpha2Slider = document.getElementById("alpha2");
+            var alpha2Value = document.getElementById("alpha2-value");
+            function applyBottomLeftInterpolation() {
+              var alpha2 = Number(alpha2Slider.value);
+              bottomLeftView.interpolate(topLeftView, bottomMiddleView, alpha2);
+              bottomRightView.interpolate(topRightView, bottomMiddleView, alpha2);
+              alpha2Value.textContent = alpha2.toFixed(3);
+            }
+
+            alphaSlider.addEventListener("input", applyInterpolation);
+            alpha2Slider.addEventListener("input", applyBottomLeftInterpolation);
+            applyInterpolation();
+            applyBottomLeftInterpolation();
+
+            document.getElementById("reset-camera").addEventListener("click", function () {
+              maker.resetCamera();
+            });
+
+            setLog("Loaded 6 views with alpha1 interpolation control.");
+          })
+          .catch(function (error) {
+            setLog(error.message, true);
+          });
+      })();
+    </script>
+  </body>
+</html>

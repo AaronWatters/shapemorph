@@ -222,7 +222,16 @@
     controls.target.copy(factory._orbitTarget);
     controls.update();
 
-    var view = new ViewScene(factory, viewport, renderer, scene, geometry, mesh, controls);
+    var view = new ViewScene(
+      factory,
+      viewport,
+      renderer,
+      scene,
+      geometry,
+      normalizedPositions,
+      mesh,
+      controls
+    );
     controls.addEventListener("change", function () {
       if (view._disposed) return;
       factory._onControlChange(view, controls);
@@ -244,12 +253,13 @@
     return view;
   }
 
-  function ViewScene(factory, viewport, renderer, scene, geometry, mesh, controls) {
+  function ViewScene(factory, viewport, renderer, scene, geometry, vertexPositions, mesh, controls) {
     this._factory = factory;
     this._viewport = viewport;
     this.renderer = renderer;
     this.scene = scene;
     this.geometry = geometry;
+    this.vertex_positions = vertexPositions;
     this.mesh = mesh;
     this.controls = controls;
     this._resizeObserver = null;
@@ -264,10 +274,55 @@
     var normalized = factory._normalizeForFactory(vertices, "view.load");
     var position = this.geometry.getAttribute("position");
     position.array.set(normalized.positions);
+    this.vertex_positions = position.array;
     position.needsUpdate = true;
     this.geometry.computeVertexNormals();
     this.geometry.computeBoundingSphere();
     factory._queueView(this);
+  };
+
+  ViewScene.prototype.interpolate = function (fromScene, toScene, alpha) {
+    if (this._disposed) {
+      throw new Error("Cannot interpolate into a disposed view.");
+    }
+    if (!(fromScene instanceof ViewScene) || fromScene._disposed) {
+      throw new TypeError("fromScene must be a live ViewScene instance.");
+    }
+    if (!(toScene instanceof ViewScene) || toScene._disposed) {
+      throw new TypeError("toScene must be a live ViewScene instance.");
+    }
+    if (fromScene._factory !== this._factory || toScene._factory !== this._factory) {
+      throw new RangeError("fromScene and toScene must belong to the same SceneMaker.");
+    }
+    validateFiniteNumber(alpha, "alpha");
+    if (alpha < 0 || alpha > 1) {
+      throw new RangeError("alpha must be between 0 and 1.");
+    }
+
+    var fromPositions = fromScene.vertex_positions;
+    var toPositions = toScene.vertex_positions;
+    if (!fromPositions || !toPositions) {
+      throw new Error("fromScene and toScene must have vertex_positions.");
+    }
+    if (fromPositions.length !== toPositions.length) {
+      throw new RangeError("fromScene and toScene must have matching vertex array lengths.");
+    }
+
+    var position = this.geometry.getAttribute("position");
+    var target = position.array;
+    if (target.length !== fromPositions.length) {
+      throw new RangeError("Target view and source views must have matching vertex array lengths.");
+    }
+
+    var beta = 1 - alpha;
+    for (var i = 0; i < target.length; i += 1) {
+      target[i] = beta * fromPositions[i] + alpha * toPositions[i];
+    }
+    this.vertex_positions = target;
+    position.needsUpdate = true;
+    this.geometry.computeVertexNormals();
+    this.geometry.computeBoundingSphere();
+    this._factory._queueView(this);
   };
 
   ViewScene.prototype.dispose = function () {

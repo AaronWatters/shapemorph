@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Shape Viewer</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+      }
+
+      body {
+        margin: 0;
+        padding: 1rem;
+        background: #f0f3f8;
+        color: #172033;
+      }
+
+      .demo-wrap {
+        max-width: 1100px;
+        margin: 0 auto;
+        display: grid;
+        gap: 1rem;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        align-items: center;
+      }
+
+      button {
+        border: 1px solid #6b7896;
+        background: white;
+        color: #172033;
+        padding: 0.45rem 0.75rem;
+        border-radius: 0.5rem;
+        cursor: pointer;
+      }
+
+      .instructions {
+        margin: 0;
+        font-size: 0.95rem;
+      }
+
+      .view-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.75rem;
+      }
+
+      .panel {
+        background: white;
+        border: 1px solid #d5deef;
+        border-radius: 0.65rem;
+        padding: 0.65rem;
+        display: grid;
+        gap: 0.5rem;
+      }
+
+      .panel h2 {
+        margin: 0;
+        font-size: 1rem;
+      }
+
+      #log {
+        margin: 0;
+        min-height: 1.4rem;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 0.86rem;
+      }
+
+      @media (max-width: 900px) {
+        .view-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="demo-wrap">
+      <h1>Shape comparison viewer</h1>
+      <p class="instructions">
+        Drag to orbit, wheel to zoom, and right-drag to pan. Camera movement is synchronized across all views.
+      </p>
+      <div class="controls">
+        <button id="reset-camera">Reset camera</button>
+      </div>
+      <p id="log">Loading shapes.json...</p>
+      <div class="view-grid">
+        <section class="panel">
+          <h2>shape1</h2>
+          <div id="view-shape1"></div>
+        </section>
+        <section class="panel">
+          <h2>sphere</h2>
+          <div id="view-sphere"></div>
+        </section>
+        <section class="panel">
+          <h2>shape2</h2>
+          <div id="view-shape2"></div>
+        </section>
+      </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/three@0.146.0/build/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.146.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="./scenemaker.js"></script>
+    <script>
+      (function () {
+        function setLog(message, isError) {
+          var log = document.getElementById("log");
+          log.textContent = message;
+          log.style.color = isError ? "#8f1329" : "#1f3a79";
+        }
+
+        function normalizeMeshes(shape1, sphere, shape2) {
+          return {
+            shape1: normalizeVertices(shape1).positions,
+            sphere: normalizeVertices(sphere).positions,
+            shape2: normalizeVertices(shape2).positions
+          };
+        }
+
+        fetch("./shapes.json")
+          .then(function (response) {
+            if (!response.ok) {
+              throw new Error("Failed to load shapes.json (" + response.status + " " + response.statusText + ")");
+            }
+            return response.json();
+          })
+          .then(function (data) {
+            if (
+              !data ||
+              !Array.isArray(data.faces) ||
+              !Array.isArray(data.shape1_vertices) ||
+              !Array.isArray(data.sphere_vertices) ||
+              !Array.isArray(data.shape2_vertices)
+            ) {
+              throw new Error("shapes.json is missing required arrays.");
+            }
+
+            var indices = new Uint32Array(data.faces);
+            var rawShape1 = new Float32Array(data.shape1_vertices);
+            var rawSphere = new Float32Array(data.sphere_vertices);
+            var rawShape2 = new Float32Array(data.shape2_vertices);
+            var normalized = normalizeMeshes(rawShape1, rawSphere, rawShape2);
+            var maker = new SceneMaker(indices, {
+              bounds: {
+                min: [-1, -1, -1],
+                max: [1, 1, 1]
+              }
+            });
+
+            maker.view(document.getElementById("view-shape1"), normalized.shape1);
+            maker.view(document.getElementById("view-sphere"), normalized.sphere);
+            maker.view(document.getElementById("view-shape2"), normalized.shape2);
+
+            document.getElementById("reset-camera").addEventListener("click", function () {
+              maker.resetCamera();
+            });
+
+            setLog("Loaded shape1, sphere, and shape2.");
+          })
+          .catch(function (error) {
+            setLog(error.message, true);
+          });
+      })();
+    </script>
+  </body>
+</html>
