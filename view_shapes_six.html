@@ -39,6 +39,20 @@
         gap: 0.6rem;
       }
 
+      .select-row {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+      }
+
+      .select-row select {
+        border: 1px solid #6b7896;
+        background: white;
+        color: #172033;
+        padding: 0.35rem 0.55rem;
+        border-radius: 0.45rem;
+      }
+
       .slider-row input[type="range"] {
         flex: 1;
       }
@@ -124,6 +138,13 @@
         Drag to orbit, wheel to zoom, and right-drag to pan. Camera movement is synchronized across all views.
       </p>
       <div class="controls">
+        <div class="select-row">
+          <label for="data-file">Data file</label>
+          <select id="data-file">
+            <option value="shapes1.json">shapes1.json</option>
+            <option value="shapes2.json">shapes2.json</option>
+          </select>
+        </div>
         <label for="alpha1">alpha1 (top-middle interpolation between top-left and top-right)</label>
         <div class="slider-row">
           <input id="alpha1" type="range" min="0" max="1" step="0.001" value="0" />
@@ -131,7 +152,7 @@
           <button id="reset-camera">Reset camera</button>
         </div>
       </div>
-      <p id="log">Loading shapes.json...</p>
+      <p id="log">Loading shapes1.json...</p>
       <div class="views-wrap">
         <div class="view-grid">
           <section class="panel">
@@ -186,73 +207,137 @@
           };
         }
 
-        fetch("./shapes.json")
-          .then(function (response) {
-            if (!response.ok) {
-              throw new Error("Failed to load shapes.json (" + response.status + " " + response.statusText + ")");
-            }
-            return response.json();
-          })
-          .then(function (data) {
-            if (
-              !data ||
-              !Array.isArray(data.faces) ||
-              !Array.isArray(data.shape1_vertices) ||
-              !Array.isArray(data.sphere_vertices) ||
-              !Array.isArray(data.shape2_vertices)
-            ) {
-              throw new Error("shapes.json is missing required arrays.");
-            }
+        var viewHostIds = [
+          "view-top-left",
+          "view-top-middle",
+          "view-top-right",
+          "view-bottom-left",
+          "view-bottom-middle",
+          "view-bottom-right"
+        ];
+        var dataFileSelect = document.getElementById("data-file");
+        var alphaSlider = document.getElementById("alpha1");
+        var alphaValue = document.getElementById("alpha1-value");
+        var alpha2Slider = document.getElementById("alpha2");
+        var alpha2Value = document.getElementById("alpha2-value");
+        var resetCameraButton = document.getElementById("reset-camera");
+        var current = {
+          maker: null,
+          topLeftView: null,
+          topMiddleView: null,
+          topRightView: null,
+          bottomLeftView: null,
+          bottomMiddleView: null,
+          bottomRightView: null
+        };
+        var loadToken = 0;
 
-            var indices = new Uint32Array(data.faces);
-            var rawShape1 = new Float32Array(data.shape1_vertices);
-            var rawSphere = new Float32Array(data.sphere_vertices);
-            var rawShape2 = new Float32Array(data.shape2_vertices);
-            var normalized = normalizeMeshes(rawShape1, rawSphere, rawShape2);
-            var maker = new SceneMaker(indices, {
-              bounds: {
-                min: [-1, -1, -1],
-                max: [1, 1, 1]
+        function clearViewHosts() {
+          for (var i = 0; i < viewHostIds.length; i += 1) {
+            document.getElementById(viewHostIds[i]).innerHTML = "";
+          }
+        }
+
+        function disposeCurrentScene() {
+          if (current.maker) {
+            current.maker.dispose();
+          }
+          clearViewHosts();
+          current.maker = null;
+          current.topLeftView = null;
+          current.topMiddleView = null;
+          current.topRightView = null;
+          current.bottomLeftView = null;
+          current.bottomMiddleView = null;
+          current.bottomRightView = null;
+        }
+
+        function applyTopInterpolation() {
+          var alpha = Number(alphaSlider.value);
+          alphaValue.textContent = alpha.toFixed(3);
+          if (!current.topMiddleView) return;
+          current.topMiddleView.interpolate(current.topLeftView, current.topRightView, alpha);
+        }
+
+        function applyVerticalInterpolations() {
+          var alpha2 = Number(alpha2Slider.value);
+          alpha2Value.textContent = alpha2.toFixed(3);
+          if (!current.bottomLeftView) return;
+          current.bottomLeftView.interpolate(current.topLeftView, current.bottomMiddleView, alpha2);
+          current.bottomRightView.interpolate(current.topRightView, current.bottomMiddleView, alpha2);
+        }
+
+        function loadSceneFromSelectedFile() {
+          var fileName = dataFileSelect.value;
+          var token = loadToken + 1;
+          loadToken = token;
+          setLog("Loading " + fileName + "...");
+
+          fetch("./" + fileName)
+            .then(function (response) {
+              if (!response.ok) {
+                throw new Error(
+                  "Failed to load " + fileName + " (" + response.status + " " + response.statusText + ")"
+                );
               }
+              return response.json();
+            })
+            .then(function (data) {
+              if (token !== loadToken) return;
+              if (
+                !data ||
+                !Array.isArray(data.faces) ||
+                !Array.isArray(data.shape1_vertices) ||
+                !Array.isArray(data.sphere_vertices) ||
+                !Array.isArray(data.shape2_vertices)
+              ) {
+                throw new Error(fileName + " is missing required arrays.");
+              }
+
+              var indices = new Uint32Array(data.faces);
+              var rawShape1 = new Float32Array(data.shape1_vertices);
+              var rawSphere = new Float32Array(data.sphere_vertices);
+              var rawShape2 = new Float32Array(data.shape2_vertices);
+              var normalized = normalizeMeshes(rawShape1, rawSphere, rawShape2);
+
+              disposeCurrentScene();
+              var maker = new SceneMaker(indices, {
+                bounds: {
+                  min: [-1, -1, -1],
+                  max: [1, 1, 1]
+                }
+              });
+
+              current.maker = maker;
+              current.topLeftView = maker.view(document.getElementById("view-top-left"), normalized.shape1);
+              current.topMiddleView = maker.view(document.getElementById("view-top-middle"), normalized.shape1);
+              current.topRightView = maker.view(document.getElementById("view-top-right"), normalized.shape2);
+              current.bottomLeftView = maker.view(document.getElementById("view-bottom-left"), normalized.shape1);
+              current.bottomMiddleView = maker.view(document.getElementById("view-bottom-middle"), normalized.sphere);
+              current.bottomRightView = maker.view(document.getElementById("view-bottom-right"), normalized.shape2);
+
+              applyTopInterpolation();
+              applyVerticalInterpolations();
+              setLog("Loaded 6 views from " + fileName + ".");
+            })
+            .catch(function (error) {
+              if (token !== loadToken) return;
+              disposeCurrentScene();
+              setLog(error.message, true);
             });
+        }
 
-            var topLeftView = maker.view(document.getElementById("view-top-left"), normalized.shape1);
-            var topMiddleView = maker.view(document.getElementById("view-top-middle"), normalized.shape1);
-            var topRightView = maker.view(document.getElementById("view-top-right"), normalized.shape2);
-            var bottomLeftView = maker.view(document.getElementById("view-bottom-left"), normalized.shape1);
-            var bottomMiddleView = maker.view(document.getElementById("view-bottom-middle"), normalized.sphere);
-            var bottomRightView = maker.view(document.getElementById("view-bottom-right"), normalized.shape2);
+        alphaSlider.addEventListener("input", applyTopInterpolation);
+        alpha2Slider.addEventListener("input", applyVerticalInterpolations);
+        dataFileSelect.addEventListener("change", loadSceneFromSelectedFile);
+        resetCameraButton.addEventListener("click", function () {
+          if (!current.maker) return;
+          current.maker.resetCamera();
+        });
 
-            var alphaSlider = document.getElementById("alpha1");
-            var alphaValue = document.getElementById("alpha1-value");
-            function applyInterpolation() {
-              var alpha = Number(alphaSlider.value);
-              topMiddleView.interpolate(topLeftView, topRightView, alpha);
-              alphaValue.textContent = alpha.toFixed(3);
-            }
-            var alpha2Slider = document.getElementById("alpha2");
-            var alpha2Value = document.getElementById("alpha2-value");
-            function applyBottomLeftInterpolation() {
-              var alpha2 = Number(alpha2Slider.value);
-              bottomLeftView.interpolate(topLeftView, bottomMiddleView, alpha2);
-              bottomRightView.interpolate(topRightView, bottomMiddleView, alpha2);
-              alpha2Value.textContent = alpha2.toFixed(3);
-            }
-
-            alphaSlider.addEventListener("input", applyInterpolation);
-            alpha2Slider.addEventListener("input", applyBottomLeftInterpolation);
-            applyInterpolation();
-            applyBottomLeftInterpolation();
-
-            document.getElementById("reset-camera").addEventListener("click", function () {
-              maker.resetCamera();
-            });
-
-            setLog("Loaded 6 views with alpha1 interpolation control.");
-          })
-          .catch(function (error) {
-            setLog(error.message, true);
-          });
+        applyTopInterpolation();
+        applyVerticalInterpolations();
+        loadSceneFromSelectedFile();
       })();
     </script>
   </body>
