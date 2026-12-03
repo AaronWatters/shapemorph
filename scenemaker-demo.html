@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SceneMaker demo</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+      }
+
+      body {
+        margin: 0;
+        padding: 1rem;
+        background: #f0f3f8;
+        color: #172033;
+      }
+
+      .demo-wrap {
+        max-width: 1100px;
+        margin: 0 auto;
+        display: grid;
+        gap: 1rem;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        align-items: center;
+      }
+
+      button {
+        border: 1px solid #6b7896;
+        background: white;
+        color: #172033;
+        padding: 0.45rem 0.75rem;
+        border-radius: 0.5rem;
+        cursor: pointer;
+      }
+
+      button:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+
+      .instructions {
+        margin: 0;
+        font-size: 0.95rem;
+      }
+
+      .view-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.75rem;
+      }
+
+      .panel {
+        background: white;
+        border: 1px solid #d5deef;
+        border-radius: 0.65rem;
+        padding: 0.65rem;
+        display: grid;
+        gap: 0.5rem;
+      }
+
+      .panel h2 {
+        margin: 0;
+        font-size: 1rem;
+      }
+
+      #log {
+        margin: 0;
+        min-height: 1.4rem;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 0.86rem;
+      }
+
+      @media (max-width: 900px) {
+        .view-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="demo-wrap">
+      <h1>SceneMaker: shared-camera mesh comparison</h1>
+      <p class="instructions">
+        Drag to orbit, wheel to zoom, and right-drag to pan. Any camera gesture on any canvas updates all views.
+      </p>
+      <div class="controls">
+        <button id="toggle-variant">Toggle right view mesh</button>
+        <button id="reset-camera">Reset camera</button>
+        <button id="bad-count">Try invalid vertex count</button>
+        <button id="bad-bounds">Try out-of-bounds load</button>
+        <button id="dispose-middle">Dispose middle view</button>
+        <button id="dispose-maker">Dispose factory</button>
+      </div>
+      <p id="log"></p>
+      <div class="view-grid">
+        <section class="panel">
+          <h2>Base coordinates</h2>
+          <div id="view-a"></div>
+        </section>
+        <section class="panel">
+          <h2>Scaled + shifted coordinates</h2>
+          <div id="view-b"></div>
+        </section>
+        <section class="panel">
+          <h2>Toggle target view</h2>
+          <div id="view-c"></div>
+        </section>
+      </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/three@0.146.0/build/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.146.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="./scenemaker.js"></script>
+    <script>
+      (function () {
+        function setLog(message, isError) {
+          var log = document.getElementById("log");
+          log.textContent = message;
+          log.style.color = isError ? "#8f1329" : "#1f3a79";
+        }
+
+        function transform(source, scale, offset) {
+          var out = new Float32Array(source.length);
+          for (var i = 0; i < source.length; i += 3) {
+            out[i] = source[i] * scale[0] + offset[0];
+            out[i + 1] = source[i + 1] * scale[1] + offset[1];
+            out[i + 2] = source[i + 2] * scale[2] + offset[2];
+          }
+          return out;
+        }
+
+        function unionBounds(datasets) {
+          var min = [Infinity, Infinity, Infinity];
+          var max = [-Infinity, -Infinity, -Infinity];
+          for (var d = 0; d < datasets.length; d += 1) {
+            var data = datasets[d];
+            for (var i = 0; i < data.length; i += 3) {
+              if (data[i] < min[0]) min[0] = data[i];
+              if (data[i + 1] < min[1]) min[1] = data[i + 1];
+              if (data[i + 2] < min[2]) min[2] = data[i + 2];
+              if (data[i] > max[0]) max[0] = data[i];
+              if (data[i + 1] > max[1]) max[1] = data[i + 1];
+              if (data[i + 2] > max[2]) max[2] = data[i + 2];
+            }
+          }
+          return { min: min, max: max };
+        }
+
+        var indices = [
+          0, 1, 2,
+          0, 2, 3,
+          0, 3, 4,
+          0, 4, 1,
+          1, 4, 2,
+          2, 4, 3
+        ];
+
+        var baseVertices = new Float32Array([
+          -1.2, -0.5, 0.3,
+          0.9, -0.7, -0.2,
+          1.1, 0.4, 0.5,
+          -0.6, 0.95, -0.8,
+          0.1, 0.05, 1.4
+        ]);
+        var variantB = transform(baseVertices, [1.35, 0.8, 1.15], [2.4, -0.3, 0.6]);
+        var variantC1 = transform(baseVertices, [0.65, 1.5, 0.7], [-2.2, 1.2, -0.9]);
+        var variantC2 = transform(baseVertices, [1.0, 0.9, 1.9], [-2.8, -1.1, 1.5]);
+        var outOfBoundsVariant = transform(baseVertices, [1, 1, 1], [20, 0, 0]);
+
+        var bounds = unionBounds([baseVertices, variantB, variantC1, variantC2]);
+        var maker = new SceneMaker(indices, { bounds: bounds });
+
+        var viewA = maker.view(document.getElementById("view-a"), baseVertices);
+        var viewB = maker.view(document.getElementById("view-b"), variantB);
+        var viewC = maker.view(document.getElementById("view-c"), variantC1);
+
+        var cState = 0;
+        var middleDisposed = false;
+        var makerDisposed = false;
+
+        document.getElementById("toggle-variant").addEventListener("click", function () {
+          if (makerDisposed) return;
+          try {
+            cState = 1 - cState;
+            viewC.load(cState ? variantC2 : variantC1);
+            setLog("Right view mesh updated with view.load().");
+          } catch (error) {
+            setLog("Toggle failed: " + error.message, true);
+          }
+        });
+
+        document.getElementById("reset-camera").addEventListener("click", function () {
+          if (makerDisposed) return;
+          maker.resetCamera();
+          setLog("Camera and orbit target reset across all live views.");
+        });
+
+        document.getElementById("bad-count").addEventListener("click", function () {
+          if (makerDisposed) return;
+          try {
+            viewC.load(new Float32Array([0, 0, 0, 1, 1, 1]));
+            setLog("Unexpected success for invalid vertex count.", true);
+          } catch (error) {
+            setLog("Invalid count rejected: " + error.message);
+          }
+        });
+
+        document.getElementById("bad-bounds").addEventListener("click", function () {
+          if (makerDisposed) return;
+          try {
+            viewC.load(outOfBoundsVariant);
+            setLog("Unexpected success for out-of-bounds coordinates.", true);
+          } catch (error) {
+            setLog("Out-of-bounds load rejected: " + error.message);
+          }
+        });
+
+        document.getElementById("dispose-middle").addEventListener("click", function () {
+          if (makerDisposed || middleDisposed) return;
+          viewB.dispose();
+          middleDisposed = true;
+          this.disabled = true;
+          setLog("Disposed middle view; other views remain interactive.");
+        });
+
+        document.getElementById("dispose-maker").addEventListener("click", function () {
+          if (makerDisposed) return;
+          maker.dispose();
+          makerDisposed = true;
+          this.disabled = true;
+          document.getElementById("toggle-variant").disabled = true;
+          document.getElementById("reset-camera").disabled = true;
+          document.getElementById("bad-count").disabled = true;
+          document.getElementById("bad-bounds").disabled = true;
+          document.getElementById("dispose-middle").disabled = true;
+          setLog("Disposed SceneMaker factory and remaining views.");
+        });
+      })();
+    </script>
+  </body>
+</html>
