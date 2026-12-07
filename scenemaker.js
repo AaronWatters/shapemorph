@@ -162,11 +162,12 @@
     return { indices: copied, maxIndex: maxIndex };
   }
 
-  function createDefaultMaterial() {
+  function createDefaultMaterial(wireframe) {
     return new THREE.MeshStandardMaterial({
       color: 0x7aa2ff,
       metalness: 0.1,
-      roughness: 0.65
+      roughness: 0.65,
+      wireframe: !!wireframe
     });
   }
 
@@ -360,8 +361,11 @@
     this._maxIndex = validated.maxIndex;
     this._bounds = options.bounds !== undefined ? validateBounds(options.bounds) : null;
 
-    this._ownsMaterial = !options.material;
-    this.material = options.material || createDefaultMaterial();
+    this._customMaterial = options.material || null;
+    this._defaultMaterial = options.material || createDefaultMaterial(false);
+    this._wireframeMaterial = createDefaultMaterial(true);
+    this.material = this._defaultMaterial;
+    this._wireframeEnabled = false;
 
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.01, 100);
     this._initialCameraPosition = new THREE.Vector3(2.3, 1.9, 2.5);
@@ -517,6 +521,23 @@
     this._queueAll();
   };
 
+  SceneMaker.prototype.wireframe = function (enabled) {
+    this._ensureNotDisposed();
+    if (typeof enabled !== "boolean") {
+      throw new TypeError("enabled must be a boolean.");
+    }
+
+    this._wireframeEnabled = enabled;
+    this.material = enabled ? this._wireframeMaterial : this._defaultMaterial;
+    this._views.forEach(
+      function (view) {
+        if (view._disposed) return;
+        view.mesh.material = this.material;
+      }.bind(this)
+    );
+    this._queueAll();
+  };
+
   SceneMaker.prototype.dispose = function () {
     if (this._disposed) return;
     this._disposed = true;
@@ -534,8 +555,11 @@
     }
     this._views.clear();
 
-    if (this._ownsMaterial && this.material && typeof this.material.dispose === "function") {
-      this.material.dispose();
+    if (this._defaultMaterial !== this._customMaterial && this._defaultMaterial) {
+      this._defaultMaterial.dispose();
+    }
+    if (this._wireframeMaterial && this._wireframeMaterial !== this._defaultMaterial) {
+      this._wireframeMaterial.dispose();
     }
   };
 

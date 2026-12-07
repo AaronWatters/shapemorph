@@ -45,6 +45,12 @@
         gap: 0.6rem;
       }
 
+      .check-row {
+        display: flex;
+        align-items: center;
+        gap: 0.35rem;
+      }
+
       .select-row select {
         border: 1px solid #6b7896;
         background: white;
@@ -144,6 +150,10 @@
             <option value="shapes1.json">shapes1.json</option>
             <option value="shapes2.json">shapes2.json</option>
           </select>
+          <div class="check-row">
+            <input id="wireframe-enabled" type="checkbox" />
+            <label for="wireframe-enabled">Wireframe</label>
+          </div>
         </div>
         <label for="alpha1">alpha1 (top-middle interpolation between top-left and top-right)</label>
         <div class="slider-row">
@@ -221,6 +231,7 @@
         var alpha2Slider = document.getElementById("alpha2");
         var alpha2Value = document.getElementById("alpha2-value");
         var resetCameraButton = document.getElementById("reset-camera");
+        var wireframeCheckbox = document.getElementById("wireframe-enabled");
         var current = {
           maker: null,
           topLeftView: null,
@@ -265,6 +276,11 @@
           if (!current.bottomLeftView) return;
           current.bottomLeftView.interpolate(current.topLeftView, current.bottomMiddleView, alpha2);
           current.bottomRightView.interpolate(current.topRightView, current.bottomMiddleView, alpha2);
+        }
+
+        function applyWireframe() {
+          if (!current.maker) return;
+          current.maker.wireframe(wireframeCheckbox.checked);
         }
 
         function loadSceneFromSelectedFile() {
@@ -316,6 +332,7 @@
               current.bottomMiddleView = maker.view(document.getElementById("view-bottom-middle"), normalized.sphere);
               current.bottomRightView = maker.view(document.getElementById("view-bottom-right"), normalized.shape2);
 
+              applyWireframe();
               applyTopInterpolation();
               applyVerticalInterpolations();
               setLog("Loaded 6 views from " + fileName + ".");
@@ -329,6 +346,7 @@
 
         alphaSlider.addEventListener("input", applyTopInterpolation);
         alpha2Slider.addEventListener("input", applyVerticalInterpolations);
+        wireframeCheckbox.addEventListener("change", applyWireframe);
         dataFileSelect.addEventListener("change", loadSceneFromSelectedFile);
         resetCameraButton.addEventListener("click", function () {
           if (!current.maker) return;
